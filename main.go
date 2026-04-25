@@ -48,6 +48,11 @@ type technitiumDNSProviderConfig struct {
 
 	// TTL คือค่า TTL ของ TXT record ที่สร้างขึ้น (default: 60)
 	TTL int `json:"ttl,omitempty"`
+
+	// RelyOnTTL, when true, makes CleanUp a no-op. Use this when the upstream
+	// Technitium server auto-purges TTL-expired records and you do not want
+	// to grant the API token DNS-record-delete permission.
+	RelyOnTTL bool `json:"relyOnTtl,omitempty"`
 }
 
 // Name คือชื่อของ DNS solver
@@ -77,6 +82,16 @@ func (c *technitiumDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) err
 // CleanUp ลบ TXT record ที่ใช้สำหรับการตรวจสอบ DNS01 challenge
 func (c *technitiumDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 	klog.Infof("Cleaning up challenge for domain %s", ch.ResolvedFQDN)
+
+	cfg, err := loadConfig(ch.Config)
+	if err != nil {
+		return fmt.Errorf("error loading config: %v", err)
+	}
+
+	if cfg.RelyOnTTL {
+		klog.Infof("relyOnTtl=true; skipping explicit delete for %s, record will expire via TTL", ch.ResolvedFQDN)
+		return nil
+	}
 
 	connector, zone, _, err := c.createConnectorFromChallenge(ch)
 	if err != nil {
