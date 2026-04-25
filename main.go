@@ -31,7 +31,7 @@ func main() {
 
 // technitiumDNSProviderSolver เป็นตัวที่ implement logic สำหรับการจัดการกับ ACME challenge
 type technitiumDNSProviderSolver struct {
-	client           *kubernetes.Clientset
+	client           kubernetes.Interface
 	connectorCreator func(serverURL, token string) *technitiumConnector
 }
 
