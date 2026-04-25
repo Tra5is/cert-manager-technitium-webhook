@@ -155,10 +155,28 @@ kubectl describe challenge <challenge-name>
 
 ## Configuration Parameters
 
-| Parameter          | Description                              | Default | Required |
-| ------------------ | ---------------------------------------- | ------- | -------- |
-| serverUrl          | Technitium DNS Server URL                | -       | Yes      |
-| authTokenSecretRef | Reference to Secret containing API token | -       | Yes      |
+| Parameter          | Description                                                                                                                                  | Default | Required |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- |
+| serverUrl          | Technitium DNS Server URL                                                                                                                    | -       | Yes      |
+| authTokenSecretRef | Reference to Secret containing API token                                                                                                     | -       | Yes      |
+| ttl                | TTL (in seconds) applied to the ACME challenge TXT record                                                                                    | -       | No       |
+| relyOnTtl          | If `true`, skip the explicit TXT-record delete during ACME cleanup and let the record expire via its TTL                                     | `false` | No       |
+
+### Optional: `relyOnTtl`
+
+If set to `true`, the webhook will not call Technitium's record-delete API during ACME challenge cleanup. The TXT record is allowed to expire naturally based on its TTL. Use this if you do not want to grant the API token delete permission on the zone.
+
+```yaml
+config:
+  serverUrl: https://dns.example.com
+  authTokenSecretRef:
+    name: technitium-api-token
+    key: token
+  ttl: 60
+  relyOnTtl: true
+```
+
+The `ttl` value is the DNS TTL on the TXT record (seconds). Pick a value short enough that the record clears quickly, but long enough for the ACME challenge to validate.
 
 
 ## More Information
