@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -44,8 +42,6 @@ func stubTechnitium(t *testing.T) (*httptest.Server, *atomic.Int32, *atomic.Int3
 }
 
 func newChallenge(serverURL string, relyOnTTL bool) *v1alpha1.ChallengeRequest {
-	cfgRaw := url.Values{}
-	_ = cfgRaw
 	cfg := technitiumDNSProviderConfig{
 		ServerURL: serverURL,
 		Zone:      "k8s.seekthelight.ca",
@@ -107,8 +103,5 @@ func TestCleanUp_DefaultBehavior_CallsDelete(t *testing.T) {
 	}
 	if got := deleteCount.Load(); got != 1 {
 		t.Fatalf("CleanUp should call delete exactly once when relyOnTtl=false; got %d", got)
-	}
-	if !strings.HasPrefix(srv.URL, "http://") {
-		t.Fatalf("test server URL unexpectedly schemed: %s", srv.URL)
 	}
 }
