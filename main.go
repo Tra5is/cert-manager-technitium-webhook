@@ -49,10 +49,11 @@ type technitiumDNSProviderConfig struct {
 	// TTL คือค่า TTL ของ TXT record ที่สร้างขึ้น (default: 60)
 	TTL int `json:"ttl,omitempty"`
 
-	// RelyOnTTL, when true, makes CleanUp a no-op. Use this when the upstream
-	// Technitium server auto-purges TTL-expired records and you do not want
-	// to grant the API token DNS-record-delete permission.
-	RelyOnTTL bool `json:"relyOnTtl,omitempty"`
+	// ExpiryTTL is forwarded to Technitium's add-record API. When > 0,
+	// Technitium auto-deletes the record that many seconds after its last
+	// modification, and the webhook skips the explicit delete during ACME
+	// cleanup. Useful when the API token lacks delete permission on the zone.
+	ExpiryTTL int `json:"expiryTtl,omitempty"`
 }
 
 // Name คือชื่อของ DNS solver
@@ -64,13 +65,13 @@ func (c *technitiumDNSProviderSolver) Name() string {
 func (c *technitiumDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) error {
 	klog.Infof("Presenting challenge for domain %s", ch.ResolvedFQDN)
 
-	connector, zone, ttl, err := c.createConnectorFromChallenge(ch)
+	connector, zone, cfg, err := c.createConnectorFromChallenge(ch)
 	if err != nil {
 		return err
 	}
 
 	// สร้าง TXT record สำหรับ challenge
-	err = connector.createTXTRecord(zone, ch.ResolvedFQDN, ch.Key, ttl)
+	err = connector.createTXTRecord(zone, ch.ResolvedFQDN, ch.Key, cfg.TTL, cfg.ExpiryTTL)
 	if err != nil {
 		return fmt.Errorf("error creating TXT record: %v", err)
 	}
@@ -83,19 +84,14 @@ func (c *technitiumDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) err
 func (c *technitiumDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 	klog.Infof("Cleaning up challenge for domain %s", ch.ResolvedFQDN)
 
-	cfg, err := loadConfig(ch.Config)
-	if err != nil {
-		return fmt.Errorf("error loading config: %v", err)
-	}
-
-	if cfg.RelyOnTTL {
-		klog.Infof("relyOnTtl=true; skipping explicit delete for %s, record will expire via TTL", ch.ResolvedFQDN)
-		return nil
-	}
-
-	connector, zone, _, err := c.createConnectorFromChallenge(ch)
+	connector, zone, cfg, err := c.createConnectorFromChallenge(ch)
 	if err != nil {
 		return err
+	}
+
+	if cfg.ExpiryTTL > 0 {
+		klog.Infof("expiryTtl=%d set; Technitium will auto-purge %s, skipping explicit delete", cfg.ExpiryTTL, ch.ResolvedFQDN)
+		return nil
 	}
 
 	// ลบ TXT record
@@ -122,38 +118,34 @@ func (c *technitiumDNSProviderSolver) Initialize(kubeClientConfig *rest.Config, 
 }
 
 // createConnectorFromChallenge สร้าง connector และเตรียมข้อมูลที่จำเป็นจากคำขอ challenge
-func (c *technitiumDNSProviderSolver) createConnectorFromChallenge(ch *v1alpha1.ChallengeRequest) (*technitiumConnector, string, int, error) {
+func (c *technitiumDNSProviderSolver) createConnectorFromChallenge(ch *v1alpha1.ChallengeRequest) (*technitiumConnector, string, technitiumDNSProviderConfig, error) {
 	cfg, err := loadConfig(ch.Config)
 	if err != nil {
-		return nil, "", 0, fmt.Errorf("error loading config: %v", err)
+		return nil, "", cfg, fmt.Errorf("error loading config: %v", err)
 	}
 
-	// ดึงค่า token จาก Secret
+	if cfg.TTL <= 0 {
+		cfg.TTL = 60
+	}
+
 	authToken, err := c.getTokenFromSecret(cfg, ch.ResourceNamespace)
 	if err != nil {
-		return nil, "", 0, fmt.Errorf("error getting auth token: %v", err)
-	}
-
-	// กำหนดค่า TTL เริ่มต้นถ้าไม่ได้ระบุ
-	ttl := 60
-	if cfg.TTL > 0 {
-		ttl = cfg.TTL
+		return nil, "", cfg, fmt.Errorf("error getting auth token: %v", err)
 	}
 
 	connector := c.connectorCreator(cfg.ServerURL, authToken)
 
-	// หา zone ที่เหมาะสมถ้าไม่ได้ระบุ
 	zone := ch.ResolvedZone
 	if zone == "" {
 		klog.Infof("Zone not specified, attempting to find authoritative zone for %s", ch.ResolvedFQDN)
 		zone, err = connector.findAuthoritativeZone(ch.ResolvedFQDN)
 		if err != nil {
-			return nil, "", 0, fmt.Errorf("error finding zone for domain %s: %v", ch.ResolvedFQDN, err)
+			return nil, "", cfg, fmt.Errorf("error finding zone for domain %s: %v", ch.ResolvedFQDN, err)
 		}
 		klog.Infof("Found authoritative zone: %s", zone)
 	}
 
-	return connector, zone, ttl, nil
+	return connector, zone, cfg, nil
 }
 
 // ฟังก์ชั่นสำหรับอ่าน token จาก Kubernetes Secret

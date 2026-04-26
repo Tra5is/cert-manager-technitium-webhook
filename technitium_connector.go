@@ -96,12 +96,12 @@ func (c *technitiumConnector) findAuthoritativeZone(fqdn string) (string, error)
 }
 
 // สร้าง TXT record
-func (c *technitiumConnector) createTXTRecord(zone, fqdn, value string, ttl int) error {
+func (c *technitiumConnector) createTXTRecord(zone, fqdn, value string, ttl, expiryTtl int) error {
 	// เอา trailing dot ออกถ้ามี
 	domain := strings.TrimSuffix(fqdn, ".")
 	zone = strings.TrimSuffix(zone, ".")
 
-	klog.Infof("Creating TXT record for %s with value %s (zone: %s, ttl: %d)", domain, value, zone, ttl)
+	klog.Infof("Creating TXT record for %s with value %s (zone: %s, ttl: %d, expiryTtl: %d)", domain, value, zone, ttl, expiryTtl)
 
 	// สร้าง URL สำหรับเรียก API
 	endpoint := fmt.Sprintf("%s/api/zones/records/add", c.serverURL)
@@ -115,6 +115,9 @@ func (c *technitiumConnector) createTXTRecord(zone, fqdn, value string, ttl int)
 	data.Set("ttl", fmt.Sprintf("%d", ttl))
 	data.Set("text", value)
 	data.Set("splitText", "false")
+	if expiryTtl > 0 {
+		data.Set("expiryTtl", fmt.Sprintf("%d", expiryTtl))
+	}
 
 	// ส่ง HTTP request
 	resp, err := HTTPClient.PostForm(endpoint, data)
@@ -171,7 +174,6 @@ func (c *technitiumConnector) deleteTXTRecord(zone, fqdn, value string) error {
 	data.Set("text", value)
 	data.Set("splitText", "false")
 
-	fmt.Println("deleteTXTRecord:", data)
 	// ส่ง HTTP request
 	resp, err := HTTPClient.PostForm(endpoint, data)
 	if err != nil {

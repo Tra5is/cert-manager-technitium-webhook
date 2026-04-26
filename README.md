@@ -155,16 +155,16 @@ kubectl describe challenge <challenge-name>
 
 ## Configuration Parameters
 
-| Parameter          | Description                                                                                                                                  | Default | Required |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- |
-| serverUrl          | Technitium DNS Server URL                                                                                                                    | -       | Yes      |
-| authTokenSecretRef | Reference to Secret containing API token                                                                                                     | -       | Yes      |
-| ttl                | TTL (in seconds) applied to the ACME challenge TXT record                                                                                    | -       | No       |
-| relyOnTtl          | If `true`, skip the explicit TXT-record delete during ACME cleanup and let the record expire via its TTL                                     | `false` | No       |
+| Parameter          | Description                                                                                                                                                       | Default | Required |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------- |
+| serverUrl          | Technitium DNS Server URL                                                                                                                                         | -       | Yes      |
+| authTokenSecretRef | Reference to Secret containing API token                                                                                                                          | -       | Yes      |
+| ttl                | DNS TTL (seconds) applied to the ACME challenge TXT record                                                                                                        | `60`    | No       |
+| expiryTtl          | If > 0, sent to Technitium so the server auto-deletes the record after this many seconds. The webhook also skips the explicit delete during ACME cleanup.         | `0`     | No       |
 
-### Optional: `relyOnTtl`
+### Optional: `expiryTtl`
 
-If set to `true`, the webhook will not call Technitium's record-delete API during ACME challenge cleanup. The TXT record is allowed to expire naturally based on its TTL. Use this if you do not want to grant the API token delete permission on the zone.
+If set to a value greater than zero, the webhook forwards `expiryTtl` to Technitium's `/api/zones/records/add` endpoint. Technitium auto-deletes the record that many seconds after its last modification, and the webhook skips the explicit delete call during ACME cleanup. Use this if you do not want to grant the API token delete permission on the zone.
 
 ```yaml
 config:
@@ -173,10 +173,14 @@ config:
     name: technitium-api-token
     key: token
   ttl: 60
-  relyOnTtl: true
+  expiryTtl: 120
 ```
 
-The `ttl` value is the DNS TTL on the TXT record (seconds). Pick a value short enough that the record clears quickly, but long enough for the ACME challenge to validate.
+`ttl` is the DNS TTL handed out to resolvers; `expiryTtl` is a Technitium-side auto-purge timer. They are independent. Pick `expiryTtl` long enough for the ACME challenge to validate (a couple of minutes is usually safe), but short enough that stale records do not accumulate in your zone.
+
+### Migration from `relyOnTtl`
+
+`relyOnTtl` (introduced in v1.0.0) was removed because it did not actually cause Technitium to delete records — it only suppressed the webhook's delete call, leaving the TXT entries in the zone indefinitely. Replace `relyOnTtl: true` with `expiryTtl: <seconds>`, which is the real Technitium-side auto-purge knob.
 
 
 ## More Information
